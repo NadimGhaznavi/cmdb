@@ -181,6 +181,9 @@ class CmdbHandler(BaseHTTPRequestHandler):
             body = template.replace("{{last_refresh}}", datetime.now(timezone.utc).isoformat(timespec="seconds"))
             for attribute, label in DLabel.ATTRIBUTES.items():
                 body = body.replace("{{label." + attribute + "}}", escape(label))
+            options = "\n".join(f'<option value="{escape(value)}">{escape(label)}</option>'
+                                for value, label in DLabel.ENVIRONMENTS.items())
+            body = body.replace("{{environment_options}}", options)
             self.respond(200, body.encode("utf-8"), "text/html; charset=utf-8")
         else:
             self.send_error(404, "Page not found")

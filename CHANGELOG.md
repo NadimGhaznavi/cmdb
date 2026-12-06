@@ -7,6 +7,12 @@ permalink: /CHANGELOG/
 
 ## [Unreleased]
 
+### Changed
+
+- Standardize machine environment labels as Unclassified, Development, Quality
+  Assurance, and Production, with definitions in `DLabel.ENVIRONMENTS` shared by
+  the dropdown and inventory box headings. Preserve stored environment values.
+
 ## [2.1.2] - 2026-12-06 @ 09:43
 
 ### Fixed

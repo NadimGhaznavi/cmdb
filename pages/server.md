@@ -160,8 +160,9 @@ Responding Unclassified machines receive a short port and service scan immediate
 after discovery, before the OS and SSH follow-ups. The details sidebar offers a
 `raw scan data` link when captured output is available, including while the
 machine is offline. The link opens the stored output as plain text. Assigning
-Dev, QA, or Prod deletes that machine's `RawScanData` tagged value; returning it
-to Unclassified allows the next responding inventory scan to capture it again.
+Development, Quality Assurance, or Production deletes that machine's `RawScanData`
+tagged value; returning it to Unclassified allows the next responding inventory
+scan to capture it again.
 Classification or deletion during a scan prevents the result from being saved.
 
 Delete follows Update on the same row and asks for confirmation. It removes the
@@ -230,7 +231,11 @@ for example `ipAddress` displays as IP Address and `hostName` as Host Name.
 The mapping affects presentation only; model attributes, API keys, and database
 columns retain their original names.
 
-The environment dropdown loads the selected machine's saved classification.
+The environment dropdown lists Unclassified, Development, Quality Assurance, and
+Production, in that order, and loads the selected machine's saved classification.
+These labels and their option order come from `DLabel.ENVIRONMENTS` in
+`cmdb/constants/DLabel.py`; inventory box headings reuse the rendered option labels
+in reverse order. Stored environment values remain unchanged.
 Update sends a JSON object with `machine` (the numeric Machine ID) and
 `environment` (`dev`, `qa`, `prod`, or `unclassified`). Saving creates or updates
 the `DeploymentEnvironment` TaggedValue on that machine's ModelElement;

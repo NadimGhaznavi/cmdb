@@ -7,6 +7,8 @@ permalink: /CHANGELOG/
 
 ## [Unreleased]
 
+## [2.1.5] - 2026-12-06 @ 10:54
+
 ### Summary
 
 Back up Caddy configuration and customized systemd definitions as two separate

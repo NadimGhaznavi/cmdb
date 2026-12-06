@@ -18,7 +18,7 @@ class NmapTests(unittest.TestCase):
         scanner = Nmap()
         self.assertEqual(scanner.scan_raw('192.0.2.7', timeout=30), output.decode('utf-8', errors='replace'))
         command = run.call_args.args[0]
-        self.assertEqual(command, ['sudo', '-n', '/usr/bin/nmap', '-n', '-Pn', '-sV', '--version-light',
+        self.assertEqual(command, ['sudo', '-n', '/usr/bin/nmap', '-n', '-Pn', '--send-ip', '-sV', '--version-light',
                                    '--top-ports', '1000', '-T4', '--max-retries', '1', '--reason', '-v',
                                    '--stats-every', '5s', '--host-timeout', '30s', '192.0.2.7'])
         self.assertEqual(run.call_args.kwargs,

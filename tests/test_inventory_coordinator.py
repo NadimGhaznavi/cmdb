@@ -89,7 +89,7 @@ class InventoryCoordinatorTests(TestCase):
         transaction.__enter__.side_effect = begin
         transaction.__exit__.side_effect = end
         def collect(label, value):
-            def read(*args):
+            def read(*args, **kwargs):
                 self.assertFalse(transaction_open)
                 order.append(label)
                 return value
@@ -105,6 +105,7 @@ class InventoryCoordinatorTests(TestCase):
         self.worker._mariadb.collect.side_effect = collect('mariadb', observation)
         self.worker._application.collect.side_effect = collect('application', ('observed', '/opt/prod/mycount', SoftwareSystem(version='1.2.3'), (), (), None))
         self.worker.scan_inventory()
+        self.worker._network.collect.assert_called_once_with('192.0.2.0/24', known_addresses=('192.0.2.7',))
         self.assertEqual(order, ['network', 'raw-scan', 'nmap-os', 'access', 'host', 'mariadb', 'application'])
         self.MachineDb.return_value.record_raw_scan.assert_called_once_with(7, 'raw output', overwrite=True)
         self.DataManagerDb.return_value.record_mariadb.assert_called_once_with(7, **observation)
@@ -297,7 +298,7 @@ class InventoryCoordinatorTests(TestCase):
             self.worker._network.collect.side_effect = error
             with self.assertRaises(type(error)):
                 self.worker.scan_inventory()
-        self.worker._network.collect.side_effect = lambda target: self.worker._stop_requested.set()
+        self.worker._network.collect.side_effect = lambda target, **kwargs: self.worker._stop_requested.set()
         self.worker.scan_inventory()
         self.MachineDb.return_value.update_discovered_online.assert_not_called()
 

@@ -337,9 +337,18 @@ through cron independently of the web service.
 `SCAN_TIMEOUT_SECONDS` defaults to `30`. These settings are in
 `cmdb/constants/DCMDB.py`.
 
-The worker uses host discovery with DNS resolution disabled (`-sn -n`) and
-upserts responding hosts into
-`Machine`. Each observation refreshes `updatedOn`, even when no attributes
+The worker first uses host discovery with DNS resolution disabled (`-sn -n`),
+retaining ARP responders and their MAC addresses. It then checks inventoried
+hosts within the scan scope that did not respond using IP-level discovery
+(`-sn -n --send-ip`). The coordinator reads their addresses and closes the
+database connection before discovery; unused subnet addresses do not get a
+second pass. Single-host scans also use this fallback when needed.
+This prevents a missed ARP response from marking an IP-reachable host offline.
+Both passes share
+`SCAN_TIMEOUT_SECONDS`; failure or timeout of either pass preserves the previous
+reachability values rather than applying an incomplete discovery.
+The worker upserts responding hosts into `Machine`.
+Each observation refreshes `updatedOn`, even when no attributes
 change; `createdOn` stays fixed. Nmap does not resolve or populate hostnames.
 When Nmap reports a MAC address, the worker stores it in `macAddress`, shown in
 the details table. Scans without a MAC preserve any previously stored address.
@@ -355,18 +364,19 @@ existing `updatedOn` timestamp. A failed or cancelled discovery preserves the
 previous values; later OS or SSH failures do not undo successful reachability
 observations.
 
-Inventory shows machines absent from the latest successful discovery in
-red, including their software boxes. Selected machines use a blue border.
-Reachability is held in memory until restart; failed discovery scans preserve
-the previous result. Hosts outside the scanned subnet and hosts awaiting the
-first successful scan keep their usual colors.
+Inventory uses green or red outer machine borders for the stored `IsOnline`
+value, retaining that border when selected. Reachability survives restarts;
+failed discovery scans preserve the previous result. Hosts outside the scanned
+scope are unchanged.
 
 After committing machine discovery and closing its database connection, the
 worker captures each responding unclassified host using
-`sudo -n /usr/bin/nmap -n -Pn -sV --version-light --top-ports 1000 -T4 --max-retries 1 --reason -v --stats-every 5s --host-timeout 30s <IP>`.
+`sudo -n /usr/bin/nmap -n -Pn --send-ip -sV --version-light --top-ports 1000 -T4 --max-retries 1 --reason -v --stats-every 5s --host-timeout 30s <IP>`.
 The target must be an IP address; `-n` disables DNS resolution. The scan checks
 the 1,000 most common TCP ports with lightweight service/version probes and one
-port-probe retry. OS detection, default-script scanning, traceroute, and UDP
+port-probe retry. `--send-ip` avoids Nmap's implicit local-network ARP discovery,
+which can otherwise reject an already-discovered host even with `-Pn`.
+OS detection, default-script scanning, traceroute, and UDP
 scanning are omitted from this capture. Service detection can still run Nmap's
 version-identification scripts. IPv6 targets also use `-6`.
 `RAW_SCAN_TIMEOUT_SECONDS` defaults to `30`, bounding both the host scan and the
@@ -381,7 +391,8 @@ inventory. Offline discovery leaves captured data intact. Application-only scans
 do not run these raw scans.
 
 The worker then runs a separate OS scan against the responding IPs using
-`-O -n --osscan-limit --max-os-tries 1`. It uses Nmap's default TCP port set;
+`-O -n --send-ip --osscan-limit --max-os-tries 1`. IP-level discovery also keeps
+this follow-up from relying on an ARP response. It uses Nmap's default TCP port set;
 port results are not stored. `OS_SCAN_TIMEOUT_SECONDS` defaults to `180`.
 [Nmap OS detection](https://nmap.org/book/man-os-detection.html) works best with
 an open and a closed TCP port; `--osscan-limit` skips targets without both.

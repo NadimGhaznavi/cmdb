@@ -35,7 +35,7 @@ class Nmap:
     def scan_raw(self, address: str, *, timeout: int) -> str:
         """Capture common TCP ports and basic service details within one short budget."""
         target = ip_address(address)
-        command = ['sudo', '-n', '/usr/bin/nmap', '-n', '-Pn', '-sV', '--version-light',
+        command = ['sudo', '-n', '/usr/bin/nmap', '-n', '-Pn', '--send-ip', '-sV', '--version-light',
                    '--top-ports', '1000', '-T4', '--max-retries', '1', '--reason', '-v',
                    '--stats-every', '5s', '--host-timeout', f'{timeout}s']
         if target.version == 6:

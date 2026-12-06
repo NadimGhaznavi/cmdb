@@ -256,6 +256,72 @@ class HostSourceTests(TestCase):
 
 class NmapSourceTests(TestCase):
     @patch('cmdb.activity.sources.NetworkSource.Nmap')
+    def test_ip_discovery_finds_host_missed_by_arp(self, scanner):
+        scanner.return_value.scan.side_effect = [
+            {'nmap': {'scaninfo': {}}, 'scan': {
+                '192.0.2.7': {'status': {'state': 'down', 'reason': 'no-response'}}}},
+            {'nmap': {'scaninfo': {}}, 'scan': {
+                '192.0.2.7': {'status': {'state': 'up', 'reason': 'reset'}}}}]
+        machines = NetworkSource().collect('192.0.2.7')
+        self.assertEqual([machine.ipAddress for machine in machines], ['192.0.2.7'])
+        self.assertEqual([call.kwargs['arguments'] for call in scanner.return_value.scan.call_args_list],
+                         ['-sn -n', '-sn -n --send-ip'])
+
+    @patch('cmdb.activity.sources.NetworkSource.Nmap')
+    def test_discovery_keeps_arp_only_hosts_and_their_macs(self, scanner):
+        scanner.return_value.scan.side_effect = [
+            {'nmap': {'scaninfo': {}}, 'scan': {
+                '192.0.2.7': {'status': {'state': 'up'}, 'addresses': {'mac': 'AA:BB:CC:DD:EE:FF'}}}},
+            {'nmap': {'scaninfo': {}}, 'scan': {
+                '192.0.2.8': {'status': {'state': 'up'}},
+                '192.0.2.9': {'status': {'state': 'down'}}}}]
+        machines = NetworkSource().collect('192.0.2.0/24', known_addresses=(
+            '192.0.2.7', '192.0.2.8', '192.0.2.9', '192.0.3.7'))
+        self.assertEqual([machine.ipAddress for machine in machines], ['192.0.2.7', '192.0.2.8'])
+        self.assertEqual(machines[0].macAddress, 'AA:BB:CC:DD:EE:FF')
+        self.assertEqual(scanner.return_value.scan.call_args.args, ('192.0.2.8 192.0.2.9',))
+        self.assertEqual(scanner.return_value.scan.call_args.kwargs['arguments'], '-sn -n --send-ip')
+
+    @patch('cmdb.activity.sources.NetworkSource.Nmap')
+    def test_subnet_without_missing_known_hosts_never_ip_probes_unused_addresses(self, scanner):
+        scanner.return_value.scan.return_value = {'nmap': {'scaninfo': {}}, 'scan': {}}
+        self.assertEqual(NetworkSource().collect('192.0.2.0/24', known_addresses=('192.0.3.7',)), [])
+        scanner.return_value.scan.assert_called_once()
+
+    @patch('cmdb.activity.sources.NetworkSource.Nmap')
+    def test_responding_single_host_does_not_need_fallback(self, scanner):
+        scanner.return_value.scan.return_value = {'nmap': {'scaninfo': {}}, 'scan': {
+            '192.0.2.7': {'status': {'state': 'up'}}}}
+        self.assertEqual(len(NetworkSource().collect('192.0.2.7')), 1)
+        scanner.return_value.scan.assert_called_once()
+
+    @patch('cmdb.activity.sources.NetworkSource.monotonic', side_effect=[100, 100, 104])
+    @patch('cmdb.activity.sources.NetworkSource.Nmap')
+    def test_discovery_passes_share_one_timeout_budget(self, scanner, clock):
+        scanner.return_value.scan.return_value = {'nmap': {'scaninfo': {}}, 'scan': {}}
+        self.assertEqual(NetworkSource().collect('192.0.2.7'), [])
+        self.assertEqual([call.kwargs['timeout'] for call in scanner.return_value.scan.call_args_list],
+                         [DCMDB.SCAN_TIMEOUT_SECONDS, DCMDB.SCAN_TIMEOUT_SECONDS - 4])
+
+    @patch('cmdb.activity.sources.NetworkSource.monotonic', side_effect=[100, 100, 131])
+    @patch('cmdb.activity.sources.NetworkSource.Nmap')
+    def test_exhausted_budget_never_starts_an_unlimited_fallback(self, scanner, clock):
+        scanner.return_value.scan.return_value = {'nmap': {'scaninfo': {}}, 'scan': {}}
+        with self.assertRaises(nmap.PortScannerTimeout):
+            NetworkSource().collect('192.0.2.7')
+        scanner.return_value.scan.assert_called_once()
+
+    @patch('cmdb.activity.sources.NetworkSource.Nmap')
+    def test_failed_fallback_does_not_return_a_partial_discovery(self, scanner):
+        first = {'nmap': {'scaninfo': {}}, 'scan': {'192.0.2.7': {'status': {'state': 'up'}}}}
+        for failure in (nmap.PortScannerTimeout('timeout'), OSError('failed'),
+                        {'nmap': {'scaninfo': {'error': ['failed']}}, 'scan': {}}):
+            with self.subTest(failure=failure):
+                scanner.return_value.scan.side_effect = [first, failure]
+                with self.assertRaises((nmap.PortScannerError, nmap.PortScannerTimeout, OSError)):
+                    NetworkSource().collect('192.0.2.0/24', known_addresses=('192.0.2.8',))
+
+    @patch('cmdb.activity.sources.NetworkSource.Nmap')
     def test_discovery_ignores_dns_and_down_hosts(self, scanner):
         scanner.return_value.scan.return_value = {'nmap': {'scaninfo': {}}, 'scan': {
             '192.0.2.7': {'status': {'state': 'up'}, 'addresses': {'mac': 'AA:BB:CC:DD:EE:FF'},
@@ -265,7 +331,7 @@ class NmapSourceTests(TestCase):
         self.assertEqual(len(machines), 1)
         self.assertIsNone(machines[0].hostName)
         self.assertEqual(machines[0].macAddress, 'AA:BB:CC:DD:EE:FF')
-        self.assertEqual(scanner.return_value.scan.call_args.kwargs['arguments'], '-sn -n')
+        self.assertEqual(scanner.return_value.scan.call_args_list[0].kwargs['arguments'], '-sn -n')
         scanner.return_value.scan.return_value['nmap']['scaninfo']['error'] = ['failed']
         with self.assertRaises(nmap.PortScannerError):
             NetworkSource().collect('192.0.2.0/24')
@@ -280,6 +346,7 @@ class NmapSourceTests(TestCase):
         self.assertEqual(len(observations), 1)
         self.assertEqual(observations[0][0], '192.0.2.7')
         self.assertEqual(observations[0][1].version, '6.X')
+        self.assertIn('--send-ip', scanner.return_value.scan.call_args.kwargs['arguments'])
         scanner.reset_mock()
         self.assertEqual(NmapOSSource().collect([]), [])
         scanner.assert_not_called()

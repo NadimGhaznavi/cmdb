@@ -7,6 +7,18 @@ permalink: /CHANGELOG/
 
 ## [Unreleased]
 
+## [2.1.2] - 2026-12-06 @ 09:43
+
+### Fixed
+
+- Check IP-level reachability after ARP discovery so responding hosts such as
+  Bingo are not marked offline solely because an ARP probe received no response.
+  Keep ARP-only responders and MAC addresses, limit fallback probes to inventoried
+  hosts within scope, share the existing discovery timeout, and preserve stored
+  status when discovery is incomplete.
+- Use IP-level probes for raw and OS follow-up scans so implicit ARP discovery
+  does not reject an already-discovered host.
+
 ## [2.1.1] - 2026-11-15 @ 15:40
 
 ### Summary

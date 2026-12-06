@@ -13,7 +13,7 @@ class NmapOSSource:
         if not addresses:
             return []
         result = Nmap().scan(' '.join(addresses),
-                             arguments='-O -n --osscan-limit --max-os-tries 1',
+                             arguments='-O -n --send-ip --osscan-limit --max-os-tries 1',
                              timeout=DCMDB.OS_SCAN_TIMEOUT_SECONDS)
         if result['nmap']['scaninfo'].get('error'):
             raise nmap.PortScannerError('Nmap reported an OS scan error.')

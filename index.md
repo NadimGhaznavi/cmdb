@@ -26,7 +26,7 @@ These are **declared listener defaults**, not a live measurement of which ports 
 
 ## Machine Classification
 
-CMDB groups machines into four categories: **PROD**, **QA**, **DEV**, and **Unclassified**. Newly discovered machines begin as Unclassified, with the exception of the default gateway.
+CMDB groups machines into four categories: **Unclassified**, **Development**, **Quality Assurance**, and **Production**. Newly discovered machines begin as Unclassified, with the exception of the default gateway.
 
 When CMDB finds an unclassified device, it performs a more intensive Nmap service scan and saves the raw output. The evidence is available from the device's details pane on the **Inventory** page, helping administrators identify printers, tablets, phones, and other unfamiliar equipment before assigning a classification and/or hostname label.
 

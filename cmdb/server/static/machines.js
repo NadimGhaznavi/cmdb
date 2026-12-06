@@ -1112,8 +1112,7 @@ async function loadMachines() {
       const value = machine.taggedValue?.find(tag => tag.tag === "DeploymentEnvironment")?.value;
       return ["prod", "qa", "dev"].includes(value) ? value : "unclassified";
     };
-    for (const [value, title] of [["prod", "Production"], ["qa", "Quality Assurance"],
-      ["dev", "Development"], ["unclassified", "Unclassified"]]) {
+    for (const { value, text: title } of Array.from(environment.options).reverse()) {
       const section = document.createElement("details");
       section.className = "machine-group";
       section.open = true;

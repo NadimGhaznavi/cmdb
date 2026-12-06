@@ -1,9 +1,16 @@
-"""GUI labels for model attributes; keys retain their model spelling."""
+"""GUI labels for model attributes and machine deployment environments."""
 
 from typing import Final
 
 
 class DLabel:
+    ENVIRONMENTS: Final[dict[str, str]] = {
+        "unclassified": "Unclassified",
+        "dev": "Development",
+        "qa": "Quality Assurance",
+        "prod": "Production",
+    }
+
     ATTRIBUTES: Final[dict[str, str]] = {
         "type": "Type",
         "subtype": "Subtype",

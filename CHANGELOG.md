@@ -7,6 +7,8 @@ permalink: /CHANGELOG/
 
 ## [Unreleased]
 
+## [2.1.6] - 2026-12-06 @ 14:04
+
 ### Fixed
 
 - Show Caddy backup components directly under each host, removing the redundant

@@ -13,6 +13,7 @@ from cmdb.constants.DCMDB import DCMDB
 from cmdb.entity.StatusMessages import StatusMessages
 from cmdb.entity.Machine import Machine
 from cmdb.activity.sources.ApplicationSource import ApplicationSource
+from cmdb.activity.sources.CaddySource import CaddySource
 from cmdb.activity.sources.HostSource import HostSource
 from cmdb.activity.sources.MariaDBSource import MariaDBSource
 from cmdb.activity.sources.NetworkSource import NetworkSource
@@ -55,6 +56,7 @@ class InventoryCoordinator(Thread):
         self._raw_scan = RawScanSource()
         self._host = HostSource(self._stop_requested)
         self._mariadb = MariaDBSource(self._stop_requested)
+        self._caddy = CaddySource(self._stop_requested)
         self._application = ApplicationSource()
 
     def _enqueue(self, target: str | None, applications_only: bool,
@@ -242,6 +244,14 @@ class InventoryCoordinator(Thread):
         if observation is not None and not self._stop_requested.is_set():
             with inventory_database() as db:
                 DataManagerDb(db).record_mariadb(machine.id, **observation)
+        if self._stop_requested.is_set():
+            return
+        observation = self._caddy.collect(machine.ipAddress)
+        if observation is not None and not self._stop_requested.is_set():
+            with inventory_database() as db:
+                SoftwareDeploymentDb(db).record_caddy(machine.id, **observation)
+            host = (machine.hostName or '').split('.')[0].lower() or machine.ipAddress
+            self.status_messages.append(f"{host}: Caddy {observation['version']}")
 
     def _applications(self, application: int | None = None) -> list[dict]:
         with inventory_database() as db:

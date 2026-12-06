@@ -1,4 +1,4 @@
-"""Store OS observations through SoftwareSystem ownership and component deployment."""
+"""Store software observations through SoftwareSystem ownership and component deployment."""
 
 import json
 from pathlib import PurePosixPath
@@ -232,6 +232,28 @@ class SoftwareDeploymentDb:
                 "INSERT INTO DeployedComponent (id, pathname, machine, component) VALUES (%s, %s, %s, %s)",
                 (deployment.id, deployment.pathname, deployment.machine, deployment.component),
             )
+
+    def record_caddy(self, machine: int, version: str, pathname: str) -> int:
+        """Reuse an installed Caddy deployment across upgrades in the caller's transaction."""
+        component = self.component_for(
+            SoftwareSystem(type='Web Server', subtype='Caddy', supplier='Caddy', version=version))
+        rows = self._db.query(
+            "SELECT dc.id FROM DeployedComponent dc "
+            "JOIN ModelElement me ON me.id = dc.component "
+            "JOIN SoftwareSystem ss ON ss.id = me.namespace "
+            "WHERE dc.machine = %s AND BINARY dc.pathname = BINARY %s "
+            "AND ss.type = 'Web Server' AND ss.subtype = 'Caddy' ORDER BY dc.id LIMIT 1",
+            (machine, pathname))
+        if rows:
+            identity = rows[0]['id']
+            self._db.execute('UPDATE DeployedComponent SET component = %s WHERE id = %s',
+                             (component.id, identity))
+        else:
+            identity = self._namespaces.create_package(namespace=machine)
+            self._db.execute(
+                'INSERT INTO DeployedComponent (id, pathname, machine, component) VALUES (%s, %s, %s, %s)',
+                (identity, pathname, machine, component.id))
+        return identity
 
     def component_for(self, system: SoftwareSystem) -> Component:
         """Reuse a software release and its component within the caller transaction."""

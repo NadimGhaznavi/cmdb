@@ -7,6 +7,26 @@ permalink: /CHANGELOG/
 
 ## [Unreleased]
 
+## [2.1.4] - 2026-12-06 @ 10:20
+
+### Summary
+
+Discover installed Caddy releases during normal inventory scans, including stopped
+servers, using the existing software deployment model and displays.
+
+### Added
+
+- Collect Caddy's release and executable path through the host command interface
+  without requiring manual application registration or changing its service.
+- Share matching releases across hosts, preserve deployment identity across
+  upgrades, and retain previous inventory when collection fails.
+
+### Documentation
+
+- Document Caddy discovery's model mapping, scan scope, and PATH-based detection.
+- Default project work to the existing `/opt/dev/cmdb` checkout; create a Git
+  worktree only when explicitly requested.
+
 ## [2.1.3] - 2026-12-06 @ 10:07
 
 ### Changed

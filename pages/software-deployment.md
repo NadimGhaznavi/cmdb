@@ -137,7 +137,7 @@ unversioned definition is populated on the first successful discovery.
 Application names supply labels in Inventory and the Applications table.
 
 Inventory workloads check applications on each responding host after its host
-details and MariaDB inventory are collected.
+details, MariaDB inventory, and Caddy inventory are collected.
 Re-Scan Applications checks all inventoried hosts without running network or OS
 discovery. Both use the coordinator’s single worker and FIFO request queue;
 workloads run sequentially. Add Application queues discovery for the new definition on all
@@ -202,3 +202,31 @@ Commands finish before opening the inventory write connection. A complete
 observation is saved in one transaction; failed or invalid reads leave prior
 records untouched. The existing software graph also displays the new MariaDB
 deployment; database catalogs are stored for reporting.
+
+## Caddy discovery
+
+Normal network and single-machine inventory scans check for Caddy after host
+and MariaDB collection. No manual application registration is required.
+Through the same SSH interface (directly for the local machine), discovery uses
+`command -v caddy` to locate the executable on the inventory agent's `PATH` and
+runs that executable's `version` command. An installed release counts as deployed
+even when Caddy is stopped; discovery does not require an active service or open
+port, read its configuration, or start, stop, reload, or change the server.
+
+SoftwareSystem uses `type="Web Server"`, `subtype="Caddy"`, `supplier="Caddy"`
+(the inventory convention), and the reported release token without its optional
+leading `v` or trailing build checksum. Prerelease and build-version suffixes
+are retained. Its Component is deployed as a plain DeployedComponent, not a
+DataManager, with `pathname` set to the executable's absolute path. No database
+catalogs or backup targets are created.
+
+Matching releases share a SoftwareSystem and Component. Machine ID and the
+case-sensitive executable path identify an installation across upgrades; updating
+one machine does not change another machine's release. Inventory and Applications
+display the deployment through the existing software projection.
+Commands finish before the write connection opens, and the complete observation
+is saved in one transaction. Missing executables, failed reads, and invalid or
+unversioned development builds preserve previous records. Discovery currently
+checks only the first `caddy` executable on the agent's `PATH`, not containers or
+additional installations outside that path. Re-Scan Applications does not run
+Caddy discovery; use a normal Inventory re-scan.

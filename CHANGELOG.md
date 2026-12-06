@@ -7,6 +7,8 @@ permalink: /CHANGELOG/
 
 ## [Unreleased]
 
+## [2.1.4] - 2026-12-06 @ 10:20
+
 ### Summary
 
 Discover installed Caddy releases during normal inventory scans, including stopped

@@ -134,7 +134,9 @@ class InventoryCoordinator(Thread):
                     self._outcomes.append((scan_id, error))
 
     def scan_inventory(self, target: str | None = None) -> None:
-        machines = self._network.collect(target or DCMDB.SCAN_TARGET)
+        with inventory_database() as db:
+            known_addresses = tuple(machine.ipAddress for machine in MachineDb(db).list_machines())
+        machines = self._network.collect(target or DCMDB.SCAN_TARGET, known_addresses=known_addresses)
         if self._stop_requested.is_set():
             return
         up_hosts = {machine.ipAddress for machine in machines}

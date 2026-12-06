@@ -7,6 +7,13 @@ permalink: /CHANGELOG/
 
 ## [Unreleased]
 
+## [2.1.6] - 2026-12-06 @ 14:04
+
+### Fixed
+
+- Show Caddy backup components directly under each host, removing the redundant
+  nested Caddy group and application count from its host headings.
+
 ## [2.1.5] - 2026-12-06 @ 10:54
 
 ### Summary

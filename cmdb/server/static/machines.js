@@ -183,14 +183,15 @@ function renderComponentBackups(items, panel = 'application') {
   for (const item of items) {
     if (!hosts.has(item.machine)) hosts.set(item.machine, { host: machineLabel(item), applications: new Map() });
     const applications = hosts.get(item.machine).applications;
-    if (!applications.has(item.application)) applications.set(item.application, { name: item.applicationName, items: [] });
-    applications.get(item.application).items.push(item);
+    const application = panel === 'caddy' ? 'caddy' : item.application;
+    if (!applications.has(application)) applications.set(application, { name: item.applicationName, items: [] });
+    applications.get(application).items.push(item);
   }
   for (const { host, applications } of [...hosts.values()].sort((left, right) => left.host.localeCompare(right.host))) {
     const hostSection = document.createElement('details');
     hostSection.className = 'backup-host';
     const heading = document.createElement('summary');
-    heading.textContent = `${host} (${applications.size})`;
+    heading.textContent = panel === 'caddy' ? host : `${host} (${applications.size})`;
     hostSection.append(heading);
     for (const application of [...applications.values()].sort((left, right) => left.name.localeCompare(right.name))) {
       const section = document.getElementById('backup-host-template').content.cloneNode(true);
@@ -218,7 +219,7 @@ function renderComponentBackups(items, panel = 'application') {
         row.children[0].after(type, location);
         section.querySelector('tbody').append(row);
       }
-      hostSection.append(section);
+      hostSection.append(panel === 'caddy' ? section.querySelector('.backup-table-scroll') : section);
     }
     body.append(hostSection);
   }

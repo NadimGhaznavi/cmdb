@@ -62,7 +62,8 @@ has its own policy and Backup Now button. Defaults and scheduling behavior match
 Databases; declared databases share their existing database policy and backup history.
 Saving a database policy updates its displayed settings in both panels.
 Caddy groups its discovered `conf` and `systemd` backup components by host,
-using the same component tables and controls as Application. These components
+with a component table directly under each host and no nested application group,
+using the same controls as Application. These components
 appear only in Caddy, not again in Application. `conf` archives all of `/etc/caddy`.
 `systemd` archives the discovered `caddy.service` unit file and its selected
 drop-in files together, including administrator overrides. Discovery asks systemd

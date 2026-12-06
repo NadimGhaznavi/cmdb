@@ -37,7 +37,7 @@ class InventoryCoordinatorTests(TestCase):
         self.MachineDb.return_value.list_machines.return_value = [Machine('192.0.2.7', id=7)]
         self.MachineDb.return_value.upsert.return_value = 7
         self.worker = InventoryCoordinator()
-        for name in ('_network', '_raw_scan', '_nmap_os', '_host', '_mariadb', '_application'):
+        for name in ('_network', '_raw_scan', '_nmap_os', '_host', '_mariadb', '_caddy', '_application'):
             setattr(self.worker, name, Mock())
         self.worker._network.collect.return_value = [Machine('192.0.2.7')]
         self.worker._nmap_os.collect.return_value = []
@@ -46,6 +46,7 @@ class InventoryCoordinatorTests(TestCase):
         self.worker._host.collect.return_value = {
             'hostname': 'SALLY.Example.COM', 'mac_address': None, 'system': None}
         self.worker._mariadb.collect.return_value = None
+        self.worker._caddy.collect.return_value = None
         self.worker._application.collect.return_value = ('observed', '/opt/prod/mycount', SoftwareSystem(version='1.2.3'), (), (), None)
 
     def test_gateway_fallback_and_production_survive_failed_ssh_and_repeat_scans(self):
@@ -103,18 +104,37 @@ class InventoryCoordinatorTests(TestCase):
             'hostname': 'sally', 'mac_address': 'AA:BB:CC:DD:EE:FF', 'system': system})
         observation = {'version': '11.8-MariaDB', 'pathname': '/var/lib/mysql/', 'databases': ['cmdb']}
         self.worker._mariadb.collect.side_effect = collect('mariadb', observation)
+        caddy = {'version': '2.10.2', 'pathname': '/usr/bin/caddy'}
+        self.worker._caddy.collect.side_effect = collect('caddy', caddy)
         self.worker._application.collect.side_effect = collect('application', ('observed', '/opt/prod/mycount', SoftwareSystem(version='1.2.3'), (), (), None))
         self.worker.scan_inventory()
         self.worker._network.collect.assert_called_once_with('192.0.2.0/24', known_addresses=('192.0.2.7',))
-        self.assertEqual(order, ['network', 'raw-scan', 'nmap-os', 'access', 'host', 'mariadb', 'application'])
+        self.assertEqual(order, ['network', 'raw-scan', 'nmap-os', 'access', 'host', 'mariadb', 'caddy', 'application'])
         self.MachineDb.return_value.record_raw_scan.assert_called_once_with(7, 'raw output', overwrite=True)
         self.DataManagerDb.return_value.record_mariadb.assert_called_once_with(7, **observation)
+        self.SoftwareDeploymentDb.return_value.record_caddy.assert_called_once_with(7, **caddy)
         self.MachineDb.return_value.update_discovered_mac.assert_called_once_with(7, 'AA:BB:CC:DD:EE:FF')
         self.assertEqual(self.SoftwareDeploymentDb.return_value.record_operating_system.call_count, 2)
         self.SoftwareDeploymentDb.return_value.record_application.assert_called_once_with(
             7, 17, '/opt/prod/mycount', '1.2.3',
             type=None, subtype=None, supplier=None, codename=None, components=(), databases=(), network=None)
         self.assertEqual(self.worker.status_messages.snapshot()[-1]['message'], 'sally: MyCount 1.2.3')
+
+    def test_absent_caddy_preserves_inventory_and_application_only_scans_do_not_probe_it(self):
+        self.worker.scan_inventory('192.0.2.7')
+        self.worker._caddy.collect.assert_called_once_with('192.0.2.7')
+        self.SoftwareDeploymentDb.return_value.record_caddy.assert_not_called()
+        self.worker._caddy.collect.reset_mock()
+        self.worker.scan_applications()
+        self.worker._caddy.collect.assert_not_called()
+
+    def test_stop_after_caddy_read_prevents_persistence(self):
+        def collect(address):
+            self.worker._stop_requested.set()
+            return {'version': '2.10.2', 'pathname': '/usr/bin/caddy'}
+        self.worker._caddy.collect.side_effect = collect
+        self.worker._collect_host(Machine('192.0.2.7', id=7))
+        self.SoftwareDeploymentDb.return_value.record_caddy.assert_not_called()
 
     def test_raw_scans_include_existing_unclassified_hosts_and_skip_classified_or_absent_hosts(self):
         stored = [Machine(f'192.0.2.{identity}', id=identity, taggedValue=tags)

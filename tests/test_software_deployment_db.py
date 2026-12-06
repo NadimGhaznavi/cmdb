@@ -344,6 +344,7 @@ class SoftwareDeploymentDbTests(unittest.TestCase):
         worker = InventoryCoordinator()
         worker._host = Mock()
         worker._mariadb.collect = Mock(return_value=None)
+        worker._caddy.collect = Mock(return_value=None)
         target = Machine('192.0.2.7', id=machine)
         def tags():
             record = next(row for row in self.machines.list_machines() if row.id == machine)
@@ -1553,6 +1554,62 @@ class SoftwareDeploymentDbTests(unittest.TestCase):
         self.assertEqual(deployments[b]['databases'], ['Mixed', 'cmdb', 'mixed', 'mysql'])
         os_deployment = next(row for row in deployments.values() if row['type'] == 'OS')
         self.assertEqual(os_deployment['databases'], [])
+
+    def test_caddy_reuses_deployments_and_shares_only_matching_releases(self):
+        first = self.machines.upsert(Machine('192.0.2.7'))
+        second = self.machines.upsert(Machine('192.0.2.8'))
+        with self.db.transaction():
+            a = self.software.record_caddy(first, '2.10.2', '/usr/bin/caddy')
+            b = self.software.record_caddy(second, '2.10.2', '/usr/bin/caddy')
+            self.assertEqual(self.software.record_caddy(first, '2.10.2', '/usr/bin/caddy'), a)
+        before = {row['id']: row for row in self.software.list_deployments()}
+        self.assertEqual(len(before), 2)
+        self.assertEqual(before[a]['component'], before[b]['component'])
+        self.assertEqual(before[a]['softwareSystem'], before[b]['softwareSystem'])
+        self.assertEqual(before[a]['pathname'], '/usr/bin/caddy')
+        self.assertEqual(before[a]['type'], 'Web Server')
+        self.assertEqual(before[a]['subtype'], 'Caddy')
+        self.assertEqual(before[a]['supplier'], 'Caddy')
+        self.assertEqual(before[a]['databases'], [])
+        with self.db.transaction():
+            self.assertEqual(self.software.record_caddy(first, '2.10.3', '/usr/bin/caddy'), a)
+        after = {row['id']: row for row in self.software.list_deployments()}
+        self.assertEqual(after[a]['version'], '2.10.3')
+        self.assertEqual(after[b]['version'], '2.10.2')
+        self.assertEqual(after[b]['softwareSystem'], before[b]['softwareSystem'])
+        self.assertNotEqual(after[a]['softwareSystem'], after[b]['softwareSystem'])
+        self.assertEqual(self.db.query('SELECT id FROM DataManager'), [])
+        self.assertEqual(self.db.query('SELECT id FROM Catalog'), [])
+        with self.db.transaction():
+            self.software.record_caddy(second, '2.10.3', '/usr/bin/caddy')
+            removed = SoftwareSystemDb(self.db).prune_unused(set())
+        self.assertEqual([row['version'] for row in removed], ['2.10.2'])
+        self.assertEqual({row['id'] for row in self.software.list_deployments()}, {a, b})
+
+    def test_caddy_paths_identify_installations_without_replacing_other_software(self):
+        machine = self.machines.upsert(Machine('192.0.2.7'))
+        with self.db.transaction():
+            self.record(machine)
+            manager = DataManagerDb(self.db).record_mariadb(machine, '11.8', '/data/', ['app'])
+            first = self.software.record_caddy(machine, '2.10.2', '/usr/bin/caddy')
+            second = self.software.record_caddy(machine, '2.10.2', '/opt/caddy/caddy')
+            third = self.software.record_caddy(machine, '2.10.2', '/opt/Caddy/caddy')
+        self.assertEqual(len({first, second, third}), 3)
+        self.assertEqual(len(self.software.list_deployments()), 5)
+        self.assertIn(manager, {row['id'] for row in self.software.list_deployments()})
+        software = self.db.query("SELECT ss.id FROM SoftwareSystem ss WHERE ss.subtype='Caddy'")[0]['id']
+        with self.db.transaction():
+            SoftwareSystemDb(self.db).delete_application(software)
+        self.assertEqual(len(self.software.list_deployments()), 2)
+        with self.db.transaction():
+            self.software.record_caddy(machine, '2.10.2', '/usr/bin/caddy')
+        self.assertEqual(len(self.software.list_deployments()), 3)
+
+    def test_caddy_failure_rolls_back_the_whole_observation(self):
+        with self.assertRaises(pymysql.IntegrityError), self.db.transaction():
+            self.software.record_caddy(999999, '2.10.2', '/usr/bin/caddy')
+        for table in ('ModelElement', 'Namespace', 'Package', 'SoftwareSystem', 'Component', 'DeployedComponent'):
+            self.assertEqual(self.db.query(f'SELECT COUNT(*) AS n FROM {table}')[0]['n'], 0)
 
     def test_mariadb_failure_rolls_back_its_whole_observation(self):
         with self.assertRaises(pymysql.IntegrityError), self.db.transaction():

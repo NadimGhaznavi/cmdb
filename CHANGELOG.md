@@ -7,6 +7,8 @@ permalink: /CHANGELOG/
 
 ## [Unreleased]
 
+## [2.1.2] - 2026-12-06 @ 09:43
+
 ### Fixed
 
 - Check IP-level reachability after ARP discovery so responding hosts such as

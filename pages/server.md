@@ -73,21 +73,22 @@ persist while navigating between pages and reset on reload. The page reads
 stored defaults without triggering discovery or checking live sockets. Empty
 inventory, unmatched filters, and read failures have separate status messages.
 Applications shows one Deployed Applications table for existing software deployments,
-including Debian and MariaDB, with Host, Application, Version, and Install Directory
-columns. Both Deployed Applications and Registered Applications start collapsed,
+including Debian, MariaDB, and Caddy, with Host, Application, Version, and Install
+Directory columns. Both Deployed Applications and Registered Applications start collapsed,
 showing only their heading titles. Click a heading to expand or collapse its table
 and controls. The deployed table starts sorted by Host ascending. Click any column heading
 to sort ascending; clicking the active heading reverses the order. Version sorting
 compares numeric parts naturally (for example, 11.9 precedes 11.10). An arrow
 marks the active sort direction, which is retained when reopening the page.
 The path is the recorded deployment path: `/` for the OS convention and
-the data directory for MariaDB. Below the deployed table, Registered Applications
-lists every stored SoftwareSystem with ID, Application Name, Type, Subtype,
+the data directory for MariaDB, and the executable path for Caddy. Below the
+deployed table, Registered Applications lists every stored SoftwareSystem with
+ID, Application Name, Type, Subtype,
 Supplier, Version, and Actions, including definitions without deployments. Each
 row has a Delete button with confirmation. Deletion affects only that ID, even
 when names match, and refreshes both application tables. It removes the software
 definition and its application deployments from CMDB without uninstalling
-anything on hosts. Applications can be manually re-added; OS and MariaDB records
+anything on hosts. Applications can be manually re-added; OS, MariaDB, and Caddy records
 can be rediscovered by inventory scans. Named applications need a registered
 definition before application discovery can find them again.
 For database software, CMDB retains standalone components, database managers,
@@ -416,8 +417,8 @@ stop timeout is 3900 seconds to allow the active scan and a bounded backup to fi
 
 For each responding host, the coordinator runs the [SSH follow-up]({{ site.baseurl }}{% link pages/ssh.md %}#scanner-follow-up)
 to test `cmdbagent` access, provision it through root where possible, and collect
-host details. It then collects MariaDB inventory and checks registered applications
-before moving to the next host. This also runs when OS detection finds no match or times
+host details. It then collects MariaDB and Caddy inventory and checks registered
+applications before moving to the next host. This also runs when OS detection finds no match or times
 out. Refresh waits for the SSH stage too; each host has bounded connection and
 command timeouts. SSH failures are isolated to that host and preserve its data.
 
@@ -442,6 +443,7 @@ inventory records:
 | NmapOSSource | Unambiguous Nmap OS classifications |
 | HostSource | Hostname, interface MAC address, and host-reported OS release |
 | MariaDBSource | MariaDB version, data directory, and schema names |
+| CaddySource | Installed Caddy release and executable path, even when stopped |
 | ApplicationSource | One application's installed version on one host |
 
 Cron runs full Inventory in its own process. The network and

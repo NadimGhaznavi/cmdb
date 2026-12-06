@@ -1563,7 +1563,9 @@ class SoftwareDeploymentDbTests(unittest.TestCase):
             b = self.software.record_caddy(second, '2.10.2', '/usr/bin/caddy')
             self.assertEqual(self.software.record_caddy(first, '2.10.2', '/usr/bin/caddy'), a)
         before = {row['id']: row for row in self.software.list_deployments()}
-        self.assertEqual(len(before), 2)
+        self.assertEqual(len(before), 4)  # Executable and conf on each host.
+        self.assertEqual(before[a]['name'], 'Caddy')
+        self.assertEqual(SoftwareSystemDb(self.db).list_applications(), [])
         self.assertEqual(before[a]['component'], before[b]['component'])
         self.assertEqual(before[a]['softwareSystem'], before[b]['softwareSystem'])
         self.assertEqual(before[a]['pathname'], '/usr/bin/caddy')
@@ -1584,7 +1586,7 @@ class SoftwareDeploymentDbTests(unittest.TestCase):
             self.software.record_caddy(second, '2.10.3', '/usr/bin/caddy')
             removed = SoftwareSystemDb(self.db).prune_unused(set())
         self.assertEqual([row['version'] for row in removed], ['2.10.2'])
-        self.assertEqual({row['id'] for row in self.software.list_deployments()}, {a, b})
+        self.assertEqual({row['id'] for row in self.software.list_deployments()}, set(before))
 
     def test_caddy_paths_identify_installations_without_replacing_other_software(self):
         machine = self.machines.upsert(Machine('192.0.2.7'))
@@ -1595,7 +1597,7 @@ class SoftwareDeploymentDbTests(unittest.TestCase):
             second = self.software.record_caddy(machine, '2.10.2', '/opt/caddy/caddy')
             third = self.software.record_caddy(machine, '2.10.2', '/opt/Caddy/caddy')
         self.assertEqual(len({first, second, third}), 3)
-        self.assertEqual(len(self.software.list_deployments()), 5)
+        self.assertEqual(len(self.software.list_deployments()), 6)
         self.assertIn(manager, {row['id'] for row in self.software.list_deployments()})
         software = self.db.query("SELECT ss.id FROM SoftwareSystem ss WHERE ss.subtype='Caddy'")[0]['id']
         with self.db.transaction():
@@ -1603,7 +1605,51 @@ class SoftwareDeploymentDbTests(unittest.TestCase):
         self.assertEqual(len(self.software.list_deployments()), 2)
         with self.db.transaction():
             self.software.record_caddy(machine, '2.10.2', '/usr/bin/caddy')
-        self.assertEqual(len(self.software.list_deployments()), 3)
+        self.assertEqual(len(self.software.list_deployments()), 4)
+
+    def test_caddy_backup_components_keep_policies_and_snapshots_across_upgrades(self):
+        machine = self.machines.upsert(Machine('192.0.2.7', hostName='wintermute'))
+        paths = ('/usr/lib/systemd/system/caddy.service', '/etc/systemd/system/caddy.service.d/custom.conf')
+        with self.db.transaction():
+            executable = self.software.record_caddy(machine, '2.10.2', '/usr/bin/caddy', paths)
+        backups = BackupDb(self.db)
+        original = {row['componentName']: row for row in backups.caddy()}
+        self.assertEqual(set(original), {'conf', 'systemd'})
+        self.assertEqual({row['applicationName'] for row in original.values()}, {'Caddy'})
+        self.assertEqual(backups.applications(backups.databases()), [])
+        self.assertIsNone(backups.target(executable))
+        target = original['systemd']['modelElement']
+        policy = BackupScheduleDb(self.db).save(target, True, '5 3 * * *', '2-weeks')
+        started = datetime(2026, 12, 6, 12)
+        with self.db.transaction():
+            attempt = backups.start(target, started)
+        saved = backups.get(attempt)
+        self.assertEqual(json.loads(saved['sourcePaths']), list(paths))
+        changed = ('/etc/systemd/system/caddy.service', '/etc/systemd/system/caddy.service.d/new.conf')
+        with self.db.transaction():
+            self.assertEqual(self.software.record_caddy(machine, '2.10.3', '/usr/bin/caddy', changed), executable)
+            SoftwareSystemDb(self.db).prune_unused(set())
+        current = {row['componentName']: row for row in backups.caddy()}
+        self.assertEqual({name: row['modelElement'] for name, row in original.items()},
+                         {name: row['modelElement'] for name, row in current.items()})
+        self.assertEqual(current['systemd']['scheduleId'], policy['id'])
+        self.assertEqual(json.loads(current['systemd']['sourcePaths']), list(changed))
+        self.assertEqual(backups.get(attempt), saved)
+        # An unavailable systemd read preserves paths and still relinks the release.
+        with self.db.transaction():
+            self.software.record_caddy(machine, '2.10.4', '/usr/bin/caddy')
+        current = {row['componentName']: row for row in backups.caddy()}
+        self.assertEqual(current['systemd']['softwareVersion'], '2.10.4')
+        self.assertEqual(json.loads(current['systemd']['sourcePaths']), list(changed))
+        backups.finish(attempt, started, result=dict(pathname='wintermute/files/systemd.tgz',
+                                                   sizeBytes=42, checksum='a' * 64))
+        self.assertEqual(backups.files()[0]['databaseName'], 'systemd')
+        with self.db.transaction():
+            disabled = SoftwareSystemDb(self.db).delete_application(current['systemd']['application'])
+        self.assertIn(policy['id'], disabled)
+        self.assertFalse(BackupScheduleDb(self.db).get(policy['id'])['enabled'])
+        self.assertEqual(backups.caddy(), [])
+        self.assertEqual(len(backups.files()), 1)
 
     def test_caddy_failure_rolls_back_the_whole_observation(self):
         with self.assertRaises(pymysql.IntegrityError), self.db.transaction():

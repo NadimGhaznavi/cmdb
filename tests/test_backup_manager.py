@@ -1,6 +1,7 @@
 """On-demand coordination without remote commands or production database access."""
 
 from datetime import datetime
+import json
 import subprocess
 from threading import Event
 import unittest
@@ -13,6 +14,25 @@ from cmdb.activity.BackupManager import BackupManager
 
 
 class BackupManagerTests(unittest.TestCase):
+    def test_caddy_components_use_distinct_archives_and_saved_path_sets(self):
+        with patch('cmdb.activity.BackupManager.connect_database', new_callable=database_factory), \
+                patch('cmdb.activity.BackupManager.BackupDb'), \
+                patch('cmdb.activity.BackupManager.SSHFiles') as remote:
+            manager = BackupManager()
+            try:
+                for name, paths in (('conf', ['/etc/caddy']),
+                                    ('systemd', ['/usr/lib/systemd/system/caddy.service',
+                                                 '/etc/systemd/system/caddy.service.d/custom.conf'])):
+                    item = dict(modelElement=12, hostName='wintermute', ipAddress='192.0.2.2',
+                                kind='directory', applicationName='Caddy', componentName=name,
+                                sourcePathname=paths[0], sourcePaths=json.dumps(paths))
+                    self.assertTrue(manager._run(item, 23, datetime(2026, 12, 6, 12)))
+                    remote.return_value.backup_paths.assert_called_with(
+                        '192.0.2.2', paths, f'wintermute/files/files-wintermute-caddy-{name}-2026-12-06_12:00:00.tgz')
+                remote.return_value.backup_directory.assert_not_called()
+            finally:
+                manager.stop()
+
     def test_completion_write_failure_releases_target_for_next_request(self):
         item = dict(modelElement=12, hostName=None, ipAddress='192.0.2.2', databaseName='app')
         metadata = dict(pathname='host/db/app/file.dump', sizeBytes=42, checksum='a' * 64)

@@ -81,7 +81,9 @@ to sort ascending; clicking the active heading reverses the order. Version sorti
 compares numeric parts naturally (for example, 11.9 precedes 11.10). An arrow
 marks the active sort direction, which is retained when reopening the page.
 The path is the recorded deployment path: `/` for the OS convention and
-the data directory for MariaDB, and the executable path for Caddy. Below the
+the data directory for MariaDB, and the executable or named component path for Caddy.
+Caddy's `conf` and `systemd` components also appear in its dedicated
+[backup panel]({{ site.baseurl }}{% link pages/backups.md %}). Below the
 deployed table, Registered Applications lists every stored SoftwareSystem with
 ID, Application Name, Type, Subtype,
 Supplier, Version, and Actions, including definitions without deployments. Each

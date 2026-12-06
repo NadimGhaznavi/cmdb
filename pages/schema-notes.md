@@ -23,7 +23,7 @@ These changes target a fresh uninstall/install; no data migration is supplied.
 `BackupSchedule` is an application-specific entity, outside CWM, with its own
 auto-increment ID. Its required, unique `modelElement` foreign key references
 `ModelElement.id`, allowing one policy per inventory item: a database Catalog
-today or a DeployedComponent later. It does not inherit from ModelElement.
+or a filesystem DeployedComponent. It does not inherit from ModelElement.
 
 | Column | Type | Default / constraint |
 | --- | --- | --- |
@@ -58,7 +58,8 @@ or removing a schedule preserves history. Core CWM tables are unchanged.
 | `environment`, `site` | Machine classification at attempt creation; null when unknown |
 | `databaseName` | Required source name for a database backup; preserves case |
 | `applicationName`, `componentName` | Directory source labels; component name is required for directory backups |
-| `sourcePathname` | Required source directory, or the database server's data directory |
+| `sourcePathname` | Required primary filesystem path, or the database server's data directory |
+| `sourcePaths` | Optional nonempty JSON array of selected filesystem paths; includes the primary sourcePathname |
 | `softwareName`, `softwareVersion` | Source software at attempt creation, where known |
 | `startedOn` | Required UTC start time, stored as DATETIME(6) |
 | `completedOn` | UTC completion time; null while running |
@@ -84,6 +85,13 @@ snapshot after committing and closing its connection. Completion updates only
 outcome fields, leaving source details unchanged. The snapshot describes CMDB's
 known inventory at preparation time, not a fresh discovery or a consistency
 guarantee for the remote data.
+
+Filesystem deployments may carry `CMDB_BACKUP_PATHS` as a TaggedValue containing
+their selected source paths. Preparation copies this metadata into `sourcePaths`
+in the same transaction as the other snapshot values. Subsequent discovery does
+not change the paths of a queued/running attempt. These file sets use the existing
+`directory` backup kind and shared tarball workflow; null `sourcePaths` retains
+the original single-directory behavior. No new CWM entity or association is added.
 
 Backup Vault reads names, machine details, and artifact metadata directly from
 Backup without inventory joins. Renames, rescans, inventory deletion, and later

@@ -176,8 +176,8 @@ function backupSettingsRow(item, host, allowDatabaseDelete = false) {
   return row;
 }
 
-function renderApplicationBackups(items) {
-  const body = document.getElementById('application-backup-hosts');
+function renderComponentBackups(items, panel = 'application') {
+  const body = document.getElementById(`${panel}-backup-hosts`);
   body.replaceChildren();
   const hosts = new Map();
   for (const item of items) {
@@ -211,9 +211,10 @@ function renderApplicationBackups(items) {
         (left.componentName || left.databaseName).localeCompare(right.componentName || right.databaseName))) {
         const row = backupSettingsRow(item, host);
         const type = document.createElement('td');
-        type.textContent = item.kind === 'directory' ? 'Directory' : 'Database';
+        type.textContent = item.sourcePaths ? 'Files' : item.kind === 'directory' ? 'Directory' : 'Database';
         const location = document.createElement('td');
-        location.textContent = item.kind === 'directory' ? item.pathname : item.databaseName;
+        location.textContent = item.sourcePaths ? JSON.parse(item.sourcePaths).join(', ')
+          : item.kind === 'directory' ? item.pathname : item.databaseName;
         row.children[0].after(type, location);
         section.querySelector('tbody').append(row);
       }
@@ -226,7 +227,9 @@ function renderApplicationBackups(items) {
     delete row.dataset.backupId;
     watchBackup(row, identity);
   }
-  document.getElementById('application-backups-status').textContent = hosts.size ? '' : 'No declared application components or databases discovered yet.';
+  document.getElementById(`${panel}-backups-status`).textContent = hosts.size ? ''
+    : panel === 'caddy' ? 'No Caddy backup components discovered yet.'
+      : 'No declared application components or databases discovered yet.';
 }
 
 async function loadBackups() {
@@ -235,12 +238,15 @@ async function loadBackups() {
   body.replaceChildren();
   document.getElementById("application-backup-hosts").replaceChildren();
   document.getElementById("application-backups-status").textContent = "Loading application backups…";
+  document.getElementById('caddy-backup-hosts').replaceChildren();
+  document.getElementById('caddy-backups-status').textContent = 'Loading Caddy backups…';
   status.textContent = "Loading databases…";
   try {
     const response = await fetch("/api/backups", { cache: "no-store", signal: AbortSignal.timeout(15000) });
     if (!response.ok) throw new Error("Databases are unavailable. Return to Inventory and try again.");
-    const { databases, hosts: databaseHosts, applications = [] } = await response.json();
-    renderApplicationBackups(applications);
+    const { databases, hosts: databaseHosts, applications = [], caddy = [] } = await response.json();
+    renderComponentBackups(applications);
+    renderComponentBackups(caddy, 'caddy');
     const hosts = new Map(databaseHosts.map(host => [host.machine, host]));
     const groups = new Map(databaseHosts.map(host => [host.machine, []]));
     for (const database of databases) {
@@ -274,6 +280,7 @@ async function loadBackups() {
   } catch (error) {
     status.textContent = error.message || "Databases could not be loaded. Return to Inventory and try again.";
     document.getElementById("application-backups-status").textContent = status.textContent;
+    document.getElementById('caddy-backups-status').textContent = status.textContent;
   }
 }
 

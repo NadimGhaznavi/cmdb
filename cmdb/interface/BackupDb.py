@@ -37,10 +37,11 @@ class BackupDb:
             "JOIN SoftwareSystem ss ON ss.id=me.namespace WHERE ss.type='DBMS' AND ss.subtype='MariaDB'")
 
     def components(self, identity: int | None = None) -> list[dict]:
-        """Declared filesystem deployments, excluding install roots, clients and listeners."""
+        """Filesystem backup deployments, excluding install roots, clients and listeners."""
         return self._db.query(
             "SELECT dc.id AS modelElement, 'directory' AS kind, ce.name AS componentName, "
             "ae.name AS applicationName, ss.id AS application, dc.pathname, dc.pathname AS sourcePathname, "
+            "paths.value AS sourcePaths, ss.type AS softwareType, ss.subtype AS softwareSubtype, "
             "m.macAddress, m.site, env.value AS environment, "
             "ae.name AS softwareName, ss.version AS softwareVersion, m.id AS machine, "
             "m.hostName, m.ipAddress, bs.id AS scheduleId, COALESCE(bs.enabled, 0) AS enabled, "
@@ -54,6 +55,7 @@ class BackupDb:
             "JOIN ModelElement ae ON ae.id=ss.id JOIN Machine m ON m.id=dc.machine "
             "LEFT JOIN TaggedValue env ON env.modelElement=m.id AND env.tag='DeploymentEnvironment' "
             "LEFT JOIN BackupSchedule bs ON bs.modelElement=dc.id "
+            "LEFT JOIN TaggedValue paths ON paths.modelElement=dc.id AND paths.tag='CMDB_BACKUP_PATHS' "
             "WHERE ce.name IS NOT NULL AND NOT EXISTS (SELECT 1 FROM DataManager dm WHERE dm.id=dc.id) "
             "AND NOT EXISTS (SELECT 1 FROM DeployedComponentsUsage u "
             "WHERE u.usedComponents=dc.id AND ce.name='Network listeners') "
@@ -61,7 +63,7 @@ class BackupDb:
             + "ORDER BY m.id, ae.name, ce.name, dc.pathname", (identity,) if identity is not None else ())
 
     def applications(self, database_rows: list[dict]) -> list[dict]:
-        rows = self.components()
+        rows = [row for row in self.components() if not self._is_caddy(row)]
         databases = {row['modelElement']: row for row in database_rows}
         for link in self._db.query(
             "SELECT DISTINCT ae.name AS applicationName, ss.id AS application, "
@@ -76,6 +78,13 @@ class BackupDb:
             if database is not None and database['machine'] == link['machine']:
                 rows.append(dict(database, **link, kind='database'))
         return rows
+
+    @staticmethod
+    def _is_caddy(row: dict) -> bool:
+        return row['softwareType'] == 'Web Server' and row['softwareSubtype'] == 'Caddy'
+
+    def caddy(self) -> list[dict]:
+        return [row for row in self.components() if self._is_caddy(row)]
 
     def target(self, identity: int) -> dict | None:
         for lookup in (self.databases, self.components):
@@ -107,7 +116,7 @@ class BackupDb:
         if item is None:
             raise LookupError('Backup target not found.')
         columns = ('modelElement', 'kind', 'hostName', 'ipAddress', 'macAddress', 'environment', 'site',
-                   'databaseName', 'applicationName', 'componentName', 'sourcePathname',
+                   'databaseName', 'applicationName', 'componentName', 'sourcePathname', 'sourcePaths',
                    'softwareName', 'softwareVersion')
         return self._db.insert(
             'INSERT INTO Backup (' + ', '.join(columns) + ', startedOn) VALUES ('

@@ -7,6 +7,34 @@ permalink: /CHANGELOG/
 
 ## [Unreleased]
 
+## [2.1.5] - 2026-12-06 @ 10:54
+
+### Summary
+
+Back up Caddy configuration and customized systemd definitions as two separate
+component archives through the existing filesystem backup pipeline.
+
+### Added
+
+- Add a collapsed Caddy backup panel with independent `conf` and `systemd`
+  scheduling, manual backups, status, and history through the existing controls.
+- Discover Caddy's systemd fragment and drop-ins without requiring a running
+  service. Preserve component identities and policies across release/path changes.
+- Extend the shared archive helper to selected files/directories, preserving
+  original locations and snapshotting the selected paths before execution.
+
+### Changed
+
+- Set the discovered software name to Caddy while keeping it out of manual
+  application discovery. Keep its executable deployment separate from backups.
+- Name the two archives with `caddy-conf` and `caddy-systemd`; preserve existing
+  application directory archive filenames, layout, and Backup Vault behavior.
+
+### Documentation
+
+- Document Caddy backup sources, archive layout, permissions, discovery failure
+  behavior, and the fresh-schema source-path snapshot field.
+
 ## [2.1.4] - 2026-12-06 @ 10:20
 
 ### Summary

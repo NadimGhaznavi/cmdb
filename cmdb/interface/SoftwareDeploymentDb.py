@@ -167,7 +167,7 @@ class SoftwareDeploymentDb:
                 self._db.execute('DELETE FROM TaggedValue WHERE id=%s', (row['id'],))
 
     def _record_application_component(self, machine: int, release: int, application_name: str,
-                                      name: str, pathname: str) -> None:
+                                      name: str, pathname: str) -> int:
         """Reuse a named release component and a host deployment across upgrades."""
         rows = self._db.query(
             'SELECT c.id FROM Component c JOIN ModelElement me ON me.id = c.id '
@@ -185,13 +185,15 @@ class SoftwareDeploymentDb:
             'WHERE dc.machine = %s AND dc.pathname = %s AND ce.name = %s AND sme.name = %s '
             'ORDER BY dc.id LIMIT 1', (machine, pathname, name, application_name))
         if rows:
+            identity = rows[0]['id']
             self._db.execute('UPDATE DeployedComponent SET component = %s WHERE id = %s',
-                             (component, rows[0]['id']))
+                             (component, identity))
         else:
             identity = self._namespaces.create_package(namespace=machine, name=name)
             self._db.execute(
                 'INSERT INTO DeployedComponent (id, pathname, machine, component) VALUES (%s, %s, %s, %s)',
                 (identity, pathname, machine, component))
+        return identity
 
     def patchable_hosts(self, machine: int | None = None) -> list[dict]:
         """List machines whose root operating system is Debian or Fedora."""
@@ -233,16 +235,19 @@ class SoftwareDeploymentDb:
                 (deployment.id, deployment.pathname, deployment.machine, deployment.component),
             )
 
-    def record_caddy(self, machine: int, version: str, pathname: str) -> int:
+    def record_caddy(self, machine: int, version: str, pathname: str,
+                     systemd_paths: tuple[str, ...] | None = None) -> int:
         """Reuse an installed Caddy deployment across upgrades in the caller's transaction."""
         component = self.component_for(
             SoftwareSystem(type='Web Server', subtype='Caddy', supplier='Caddy', version=version))
+        release = component.namespace
+        self._db.execute('UPDATE ModelElement SET name=%s WHERE id=%s', ('Caddy', release))
         rows = self._db.query(
             "SELECT dc.id FROM DeployedComponent dc "
             "JOIN ModelElement me ON me.id = dc.component "
             "JOIN SoftwareSystem ss ON ss.id = me.namespace "
             "WHERE dc.machine = %s AND BINARY dc.pathname = BINARY %s "
-            "AND ss.type = 'Web Server' AND ss.subtype = 'Caddy' ORDER BY dc.id LIMIT 1",
+            "AND me.name IS NULL AND ss.type = 'Web Server' AND ss.subtype = 'Caddy' ORDER BY dc.id LIMIT 1",
             (machine, pathname))
         if rows:
             identity = rows[0]['id']
@@ -253,7 +258,29 @@ class SoftwareDeploymentDb:
             self._db.execute(
                 'INSERT INTO DeployedComponent (id, pathname, machine, component) VALUES (%s, %s, %s, %s)',
                 (identity, pathname, machine, component.id))
+        conf = self._record_application_component(machine, release, 'Caddy', 'conf', '/etc/caddy')
+        self._save_backup_paths(conf, ('/etc/caddy',))
+        # Keep the systemd target identity (and its policy) when a package moves the unit file.
+        previous = self._db.query(
+            "SELECT dc.id, dc.pathname FROM DeployedComponent dc "
+            "JOIN ModelElement ce ON ce.id=dc.component JOIN SoftwareSystem ss ON ss.id=ce.namespace "
+            "WHERE dc.machine=%s AND ce.name='systemd' AND ss.type='Web Server' AND ss.subtype='Caddy' "
+            "ORDER BY dc.id LIMIT 1", (machine,))
+        if systemd_paths or previous:
+            source = systemd_paths[0] if systemd_paths else previous[0]['pathname']
+            if previous:
+                self._db.execute('UPDATE DeployedComponent SET pathname=%s WHERE id=%s',
+                                 (source, previous[0]['id']))
+            deployment = self._record_application_component(machine, release, 'Caddy', 'systemd', source)
+            if systemd_paths:
+                self._save_backup_paths(deployment, systemd_paths)
         return identity
+
+    def _save_backup_paths(self, deployment: int, paths: tuple[str, ...]) -> None:
+        self._db.execute(
+            'INSERT INTO TaggedValue (modelElement, tag, value) VALUES (%s,%s,%s) '
+            'ON DUPLICATE KEY UPDATE value=VALUES(value)',
+            (deployment, 'CMDB_BACKUP_PATHS', json.dumps(paths, separators=(',', ':'))))
 
     def component_for(self, system: SoftwareSystem) -> Component:
         """Reuse a software release and its component within the caller transaction."""
@@ -289,7 +316,7 @@ class SoftwareDeploymentDb:
         # Component.namespace is inherited from ModelElement, not stored on Component.
         rows = self._db.query(
             "SELECT c.id FROM Component c JOIN ModelElement me ON me.id = c.id "
-            "WHERE me.namespace = %s ORDER BY c.id LIMIT 1", (system.id,),
+            "WHERE me.namespace = %s AND me.name IS NULL ORDER BY c.id LIMIT 1", (system.id,),
         )
         component = Component(namespace=system.id)
         if rows:

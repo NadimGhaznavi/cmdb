@@ -3,6 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import PurePosixPath
+import json
 import logging
 import subprocess
 from threading import Event, Lock
@@ -59,10 +60,16 @@ class BackupManager:
                              if item['hostName'] else item['ipAddress'], safe='-_.')
                 if item.get('kind') == 'directory':
                     application = quote(item['applicationName'].lower(), safe='-_.')
-                    name = quote(PurePosixPath(item['sourcePathname']).name, safe='-_.')
+                    paths = json.loads(item['sourcePaths']) if item.get('sourcePaths') else None
+                    name = quote(item['componentName'] if paths else PurePosixPath(item['sourcePathname']).name,
+                                 safe='-_.')
                     filename = f"files-{host[:63]}-{application[:80]}-{name[:80]}-{started:%Y-%m-%d_%H:%M:%S}.tgz"
                     pathname = f'{host}/files/{filename}'
-                    result = SSHFiles(SSH()).backup_directory(item['ipAddress'], item['sourcePathname'], pathname)
+                    files = SSHFiles(SSH())
+                    if paths:
+                        result = files.backup_paths(item['ipAddress'], paths, pathname)
+                    else:
+                        result = files.backup_directory(item['ipAddress'], item['sourcePathname'], pathname)
                 else:
                     name = quote(item['databaseName'], safe='-_.')
                     filename = f"mariadb-{host[:63]}-{name[:80]}-{started:%Y-%m-%d_%H:%M:%S}.dump"

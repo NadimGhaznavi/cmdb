@@ -44,8 +44,8 @@ backup history. Disabling via the UI retains the policy with Enabled cleared.
 
 The title box reads CMDB Backups, with both words at the same heading size.
 The Inventory view similarly reads CMDB Inventory.
-Application, Databases, and Backup Vault have their own bordered panels, in that order.
-All three panels start collapsed. Click a title row or press Enter or Space while
+Application, Caddy, Databases, and Backup Vault have their own bordered panels, in that order.
+All four panels start collapsed. Click a title row or press Enter or Space while
 the row is focused to expand or collapse its contents. Databases reveals its host
 sections; Backup Vault reveals the directory, table, and Scan Filesystem button.
 Application groups discovered declarations by host, then application. Host headings
@@ -61,6 +61,17 @@ Update, Retention, Last Backup, Actions, and Status. Each directory or database
 has its own policy and Backup Now button. Defaults and scheduling behavior match
 Databases; declared databases share their existing database policy and backup history.
 Saving a database policy updates its displayed settings in both panels.
+Caddy groups its discovered `conf` and `systemd` backup components by host,
+using the same component tables and controls as Application. These components
+appear only in Caddy, not again in Application. `conf` archives all of `/etc/caddy`.
+`systemd` archives the discovered `caddy.service` unit file and its selected
+drop-in files together, including administrator overrides. Discovery asks systemd
+for its actual FragmentPath and DropInPaths rather than assuming a unit location.
+A stopped service is eligible. A newly discovered installation without a readable
+systemd definition has only `conf`; failed later reads preserve a prior `systemd`
+target and its last known paths. A normal inventory re-scan refreshes these paths.
+Each component has its own policy, attempt history, and archive; backing up one
+does not automatically run the other. The executable remains inventory only.
 The title row keeps `Most recent backup: YYYY-MM-DD HH:MM` right aligned,
 using the newest recorded successful backup's completion time in browser-local
 time. The timestamp is blank when no backups are recorded or files cannot be loaded.
@@ -123,6 +134,25 @@ locking, byte count, SHA-256 checksum, and no-overwrite behavior as database dum
 The Vault supports scanning and deleting either file type. Deleting an application
 retains directory backup history and archives and disables its directory policies.
 Retention deletion remains unimplemented for both backup types.
+
+Caddy uses the same file-archive pipeline with selected source paths. Its two
+archive names identify the components explicitly:
+
+```text
+<host>/files/files-<host>-caddy-conf-YYYY-MM-DD_HH:MM:SS.tgz
+<host>/files/files-<host>-caddy-systemd-YYYY-MM-DD_HH:MM:SS.tgz
+```
+
+These paths are relative to the same backup directory. Selected-path archives
+preserve source locations relative to `/`: the conf archive contains `etc/caddy/`,
+and the systemd archive contains its discovered paths, for example
+`usr/lib/systemd/system/caddy.service` and
+`etc/systemd/system/caddy.service.d/override.conf`. Only selected paths are
+included, not unrelated systemd services. Symlinks remain symlinks. All selected
+files must still exist and be readable by `cmdbagent`; a missing or unreadable
+source fails the entire component backup without publishing a partial archive.
+No Caddy reload or restart is performed. Ordinary application directory archives
+retain their existing basename-based layout and filenames.
 
 Backup Now records an attempt and queues it on the web service's worker. Duplicate
 manual requests for the same active model item return the same attempt ID.

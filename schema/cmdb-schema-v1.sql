@@ -144,6 +144,7 @@ CREATE TABLE IF NOT EXISTS Backup (
     applicationName VARCHAR(255) NULL,
     componentName VARCHAR(255) NULL,
     sourcePathname TEXT NOT NULL,
+    sourcePaths LONGTEXT NULL,
     softwareName VARCHAR(255) NULL,
     softwareVersion VARCHAR(255) NULL,
     startedOn DATETIME(6) NOT NULL,
@@ -156,6 +157,8 @@ CREATE TABLE IF NOT EXISTS Backup (
     KEY Backup_latest_success_idx (modelElement, status, completedOn),
     CONSTRAINT Backup_ModelElement_fk FOREIGN KEY (modelElement) REFERENCES ModelElement (id) ON DELETE SET NULL,
     CONSTRAINT Backup_kind_ck CHECK (BINARY kind IN ('database', 'directory')),
+    CONSTRAINT Backup_paths_ck CHECK (sourcePaths IS NULL OR
+        (JSON_VALID(sourcePaths) AND JSON_TYPE(sourcePaths)='ARRAY' AND JSON_LENGTH(sourcePaths)>0)),
     CONSTRAINT Backup_source_ck CHECK (
         CHAR_LENGTH(ipAddress) > 0 AND CHAR_LENGTH(sourcePathname) > 0 AND
         ((kind = 'database' AND databaseName IS NOT NULL AND CHAR_LENGTH(databaseName) > 0) OR

@@ -156,7 +156,7 @@ class CmdbHandler(BaseHTTPRequestHandler):
                     if path == '/api/backups':
                         databases = backups.databases()
                         result = {'databases': databases, 'hosts': backups.hosts(),
-                                  'applications': backups.applications(databases)}
+                                  'applications': backups.applications(databases), 'caddy': backups.caddy()}
                     elif path == '/api/backups/files':
                         result = {'files': backups.files(), 'directory': DCMDB.BACKUP_DIR}
                         for record in result['files']:

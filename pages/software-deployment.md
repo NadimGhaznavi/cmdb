@@ -213,12 +213,25 @@ runs that executable's `version` command. An installed release counts as deploye
 even when Caddy is stopped; discovery does not require an active service or open
 port, read its configuration, or start, stop, reload, or change the server.
 
-SoftwareSystem uses `type="Web Server"`, `subtype="Caddy"`, `supplier="Caddy"`
+SoftwareSystem uses `name="Caddy"`, `type="Web Server"`, `subtype="Caddy"`, `supplier="Caddy"`
 (the inventory convention), and the reported release token without its optional
 leading `v` or trailing build checksum. Prerelease and build-version suffixes
 are retained. Its Component is deployed as a plain DeployedComponent, not a
 DataManager, with `pathname` set to the executable's absolute path. No database
-catalogs or backup targets are created.
+catalogs are created. The named definition remains scanner-owned and is excluded
+from manual application discovery.
+
+The same release owns named `conf` and `systemd` Components. `conf` is deployed
+at `/etc/caddy`. Read-only `systemctl show` collects `FragmentPath` and
+`DropInPaths` for `caddy.service`; when available, `systemd` is deployed at the
+unit's fragment path. Each host's selected source paths are stored as a JSON
+array in its deployment's `CMDB_BACKUP_PATHS` TaggedValue. Both components use
+the existing named filesystem-component persistence and
+[backup pipeline]({{ site.baseurl }}{% link pages/backups.md %}). They have stable
+deployment IDs across upgrades; moving the systemd fragment updates the existing
+target rather than losing its policy. Failed systemd reads preserve existing
+paths without discarding valid executable/version discovery. Newly discovered
+installations without a systemd unit still have their `conf` deployment.
 
 Matching releases share a SoftwareSystem and Component. Machine ID and the
 case-sensitive executable path identify an installation across upgrades; updating

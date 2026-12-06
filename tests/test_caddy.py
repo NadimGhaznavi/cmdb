@@ -61,6 +61,25 @@ class CaddySourceTests(TestCase):
                 self.source._ssh.run.side_effect = error
                 self.assertIsNone(self.source.collect('192.0.2.7'))
 
+    def test_systemd_unit_and_dropins_are_collected_without_reading_contents(self):
+        self.source._ssh.run.side_effect = [
+            subprocess.CompletedProcess([], 0, '/usr/bin/caddy\nv2.10.2\n', ''),
+            subprocess.CompletedProcess([], 0,
+                'DropInPaths=/etc/systemd/system/caddy.service.d/override.conf\n'
+                'FragmentPath=/usr/lib/systemd/system/caddy.service\n', '')]
+        self.assertEqual(self.source.collect('192.0.2.7')['systemd_paths'], (
+            '/usr/lib/systemd/system/caddy.service', '/etc/systemd/system/caddy.service.d/override.conf'))
+        self.assertIn('systemctl show', self.source._ssh.run.call_args.args[1])
+
+    def test_systemd_failure_or_invalid_paths_preserve_the_binary_observation(self):
+        for result in (subprocess.TimeoutExpired('systemctl', 30),
+                       subprocess.CompletedProcess([], 0, 'FragmentPath=\nDropInPaths=\n', ''),
+                       subprocess.CompletedProcess([], 0, 'FragmentPath=relative\n', ''),
+                       subprocess.CompletedProcess([], 0, 'FragmentPath=/../etc/caddy.service\n', '')):
+            self.source._ssh.run.side_effect = [
+                subprocess.CompletedProcess([], 0, '/usr/bin/caddy\nv2.10.2\n', ''), result]
+            self.assertEqual(self.source.collect('192.0.2.7'), {'version': '2.10.2', 'pathname': '/usr/bin/caddy'})
+
     def test_cancellation_before_or_during_collection_discards_observation(self):
         self.stop_requested.set()
         self.assertIsNone(self.source.collect('192.0.2.7'))

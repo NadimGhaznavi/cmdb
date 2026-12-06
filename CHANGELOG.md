@@ -7,6 +7,8 @@ permalink: /CHANGELOG/
 
 ## [Unreleased]
 
+## [2.1.3] - 2026-12-06 @ 10:07
+
 ### Changed
 
 - Standardize machine environment labels as Unclassified, Development, Quality

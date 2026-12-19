@@ -203,6 +203,23 @@ server's UID/GID mapping. Installation does not change NFS configuration.
 Install/upgrade grants the local agent database dump privileges. Discovery repairs
 missing grants through `cmdbagent` using noninteractive sudo.
 
+If Backup Now immediately reports “Could not start the backup”, attempt creation
+failed before a host command could run. The service journal logs the target ID
+and underlying exception:
+
+```sh
+sudo journalctl -u cmdb-server.service --no-pager -n 100
+```
+
+The `Backup.sourcePaths` snapshot column and `Backup_paths_ck` constraint were
+added in 2.1.5. An older database without that column rejects **all** new backup
+attempts, including database and ordinary directory backups. Install/upgrade uses
+`CREATE TABLE IF NOT EXISTS`; it does not alter an existing table. Existing
+installations require a separately reviewed schema repair to match the current
+[backup attempt definition]({{ site.baseurl }}{% link pages/schema-notes.md %}#backup-attempts).
+Preserve existing history and files; do not drop or recreate the Backup table.
+Reopening Backups alone does not repair a schema mismatch.
+
 The host-side command is limited to `DCMDB.BACKUP_TIMEOUT_SECONDS` (3600 seconds).
 Normal failures clean up temporary files and record the error. A force kill or
 storage outage can leave a `.part` file. A lost connection may leave file outcome

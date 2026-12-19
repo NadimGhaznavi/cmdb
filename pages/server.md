@@ -466,5 +466,8 @@ SoftwareSystems with no deployed components are removed along with their unused
 Components, tags, and inherited records. Each removal appears in Status Messages
 with the software name and version when available. A newly added definition is
 protected until its own queued discovery attempt finishes; if no deployment was
-recorded, it is then pruned. Existing deployments remain when software is not
-detected or a host cannot be read.
+recorded, it is then pruned. To clear an uninstalled application, re-scan the
+affected machine or use Re-Scan Applications. A successful listing of
+`/opt/prod` that confirms the installation directory is absent removes that
+host's [application deployment]({{ site.baseurl }}{% link pages/software-deployment.md %}#application-discovery).
+Inconclusive reads and unreachable hosts preserve existing deployments.

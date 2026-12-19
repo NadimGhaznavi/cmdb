@@ -271,18 +271,30 @@ class InventoryCoordinatorTests(TestCase):
         self.worker._collect_host(Machine('192.0.2.7', id=7))
         self.MachineDb.return_value.update_ssh_host_key_warning.assert_not_called()
 
-    def test_absent_failed_and_deleted_applications_preserve_inventory(self):
+    def test_inconclusive_failed_and_deleted_applications_preserve_inventory(self):
         for outcome in ('not detected', 'read failed', 'unsupported name'):
             self.worker._application.collect.return_value = (outcome, None, None, (), (), None)
             self.worker.scan_applications()
             self.assertIn(outcome, self.worker.status_messages.snapshot()[-1]['message'])
         self.SoftwareDeploymentDb.assert_not_called()
+        self.SoftwareSystemDb.return_value.remove_missing_application.assert_not_called()
         self.worker._network.collect.reset_mock()
         self.worker._application.collect.return_value = ('observed', '/opt/prod/mycount', SoftwareSystem(version='1.2.3'), (), (), None)
         self.SoftwareDeploymentDb.return_value.record_application.return_value = False
         self.worker.scan_applications()
         self.assertIn('definition removed', self.worker.status_messages.snapshot()[-1]['message'])
         self.worker._network.collect.assert_not_called()
+
+    def test_single_host_inventory_removes_only_confirmed_missing_installation(self):
+        self.worker._application.collect.return_value = ('absent', '/opt/prod/mycount', None, (), (), None)
+        remove = self.SoftwareSystemDb.return_value.remove_missing_application
+        remove.return_value = []
+        self.worker.scan_inventory('192.0.2.7')
+        remove.assert_called_once_with(7, 'MyCount', '/opt/prod/mycount')
+        self.assertIn('deployment removed', self.worker.status_messages.snapshot()[-1]['message'])
+        remove.return_value = None
+        self.worker.scan_applications()
+        self.assertIn('not detected', self.worker.status_messages.snapshot()[-1]['message'])
 
     def test_stop_after_read_prevents_write(self):
         def read(*args):

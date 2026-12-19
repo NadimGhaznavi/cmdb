@@ -456,6 +456,20 @@ class ServerTests(unittest.TestCase):
                     connection.close()
         manager.request_backup.assert_called_once_with(7)
 
+    def test_backup_submission_failure_logs_cause_without_exposing_database_details(self):
+        manager = self.server.backup_manager = Mock()
+        for error in (pymysql.OperationalError(1054, "Unknown column 'sourcePaths' in 'INSERT INTO'"),
+                      RuntimeError('Backup manager is stopping.')):
+            with self.subTest(error=error):
+                manager.request_backup.side_effect = error
+                with self.assertLogs(level='ERROR') as captured:
+                    status, body = self.post_hostname({'modelElement': 7}, path='/api/backups')
+                self.assertEqual(status, 503)
+                self.assertEqual(body, {'error': 'Could not start the backup.'})
+                self.assertIn('Could not start backup for modelElement 7', captured.output[0])
+                self.assertIn(str(error), captured.output[0])
+                self.assertIsNotNone(captured.records[0].exc_info)
+
     @patch('cmdb.server.CmdbHandler.BackupDb')
     @patch('cmdb.server.CmdbHandler.connect_database', new_callable=database_factory)
     def test_backup_get_serializes_timestamps_and_missing_attempt(self, db, records):

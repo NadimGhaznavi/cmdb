@@ -7,6 +7,8 @@ permalink: /CHANGELOG/
 
 ## [Unreleased]
 
+## [2.1.7] - 2026-12-19 @ 11:27
+
 ### Summary
 
 Inventory and application scans now clear a host's stale deployment when they

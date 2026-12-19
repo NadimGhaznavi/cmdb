@@ -19,6 +19,7 @@ from cmdb.activity.sources.MariaDBSource import MariaDBSource
 from cmdb.activity.sources.NetworkSource import NetworkSource
 from cmdb.activity.sources.NmapOSSource import NmapOSSource
 from cmdb.activity.sources.RawScanSource import RawScanSource
+from cmdb.interface.Cron import Cron
 from cmdb.interface.DataManagerDb import DataManagerDb
 from cmdb.interface.Database import connect_database
 from cmdb.interface.MachineDb import MachineDb
@@ -120,7 +121,7 @@ class InventoryCoordinator(Thread):
                     self.scan_applications(application)
                 else:
                     self.scan_inventory(target)
-            except (nmap.PortScannerError, nmap.PortScannerTimeout, pymysql.MySQLError, OSError):
+            except (nmap.PortScannerError, nmap.PortScannerTimeout, pymysql.MySQLError, OSError, RuntimeError):
                 error = 'Scan failed. Try again.'
             finally:
                 try:
@@ -309,6 +310,14 @@ class InventoryCoordinator(Thread):
                             declaration for declaration in databases
                             if mariadb_observation is not None and declaration[1] in mariadb_observation['databases']))
                 message = f'{host}: {name} {system.version}' if recorded else f'{host}: {name} — definition removed; skipped.'
+            elif outcome == 'absent':
+                with Cron.EDIT_LOCK, inventory_database() as db:
+                    schedules = SoftwareSystemDb(db).remove_missing_application(machine.id, name, pathname)
+                    if schedules is not None:
+                        for schedule in schedules:
+                            Cron().delete(schedule)
+                message = (f'{host}: {name} — installation absent, deployment removed.'
+                           if schedules is not None else f'{host}: {name} — not detected.')
             else:
                 message = f'{host}: {name} — {outcome}.'
             self.status_messages.append(message)

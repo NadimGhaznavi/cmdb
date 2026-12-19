@@ -227,6 +227,76 @@ class SoftwareDeploymentDbTests(unittest.TestCase):
         self.assertEqual(servers[first]['databases'], ['audit', 'mycount', 'unrelated'])
         self.assertEqual(servers[second]['databases'], ['other'])
 
+    def test_rescan_retires_only_the_missing_host_installation_and_preserves_backups(self):
+        definitions = SoftwareSystemDb(self.db)
+        app = definitions.create_application('DevLog')
+        path = '/opt/prod/devlog'
+        first = self.machines.upsert(Machine('192.0.2.7', hostName='neuromancer'))
+        second = self.machines.upsert(Machine('192.0.2.8', hostName='sally'))
+        for machine in (first, second):
+            DataManagerDb(self.db).record_mariadb(machine, '11.8', '/data/', ['devlog'])
+            self.software.record_application(machine, app, path, '1.0.0',
+                                             components=(('Configuration', 'conf'),),
+                                             databases=(('DevLog', 'devlog'),),
+                                             network=(('http', '0.0.0.0', 19700),))
+        backups = BackupDb(self.db)
+        policies = BackupScheduleDb(self.db)
+        targets = {row['machine']: row['modelElement'] for row in backups.components()}
+        schedules = {host: policies.save(target, True, '0 12 * * *', '1-week')['id']
+                     for host, target in targets.items()}
+        catalog = backups.databases()[0]['modelElement']
+        policies.save(catalog, True, '0 13 * * *', 'forever')
+        databases = backups.databases()
+        completed = datetime(2026, 10, 2)
+        backup = backups.start(targets[first], completed)
+        backups.finish(backup, completed, result=dict(pathname='host/files/conf.tgz', sizeBytes=1, checksum='a' * 64))
+        files = backups.files()
+        before = self.software.list_deployments()
+        worker = InventoryCoordinator()
+        worker._network.collect = Mock(return_value=[Machine('192.0.2.7')])
+        worker._application.collect = Mock(side_effect=lambda address, name: (
+            ('absent', path, None, (), (), None) if address == '192.0.2.7'
+            else ('observed', path, SoftwareSystem(version='1.0.0'), (), (), None)))
+        with patch('cmdb.activity.InventoryCoordinator.connect_database', return_value=self.db), \
+                patch.object(self.db, 'close'), patch('cmdb.activity.InventoryCoordinator.Cron.delete') as delete:
+            delete.side_effect = RuntimeError('cron unavailable')
+            with self.assertRaisesRegex(RuntimeError, 'cron unavailable'):
+                worker.scan_applications()
+            self.assertEqual(self.software.list_deployments(), before)
+            self.assertTrue(policies.get(schedules[first])['enabled'])
+            delete.reset_mock()
+            delete.side_effect = None
+            for _ in range(2):
+                worker.scan_applications()
+                worker.prune()
+            delete.assert_called_once_with(schedules[first])
+
+        self.assertEqual(self.software.list_deployments(),
+                         [row for row in before if row['machine'] != first or row['name'] != 'DevLog'])
+        self.assertEqual([row['hostName'] for row in NetworkDb(self.db).ports()], ['sally'])
+        self.assertEqual([row['machine'] for row in backups.components()], [second])
+        self.assertEqual({row['machine'] for row in backups.applications(databases)}, {second})
+        self.assertEqual(backups.databases(), databases)
+        self.assertEqual(backups.files(), files)
+        self.assertFalse(policies.get(schedules[first])['enabled'])
+        self.assertTrue(policies.get(schedules[second])['enabled'])
+        self.assertEqual(definitions.list_applications(), [{'id': app, 'name': 'DevLog'}])
+
+    def test_missing_installation_removes_retained_declarations_from_older_releases(self):
+        definitions = SoftwareSystemDb(self.db)
+        app = definitions.create_application('DevLog')
+        path = '/opt/prod/devlog'
+        machine = self.machines.upsert(Machine('192.0.2.7'))
+        self.software.record_application(machine, app, path, '1.0', components=(('Data', '/srv/data'),))
+        self.software.record_application(machine, app, path, '2.0')
+        other = definitions.create_application('Other')
+        self.software.record_application(machine, other, '/opt/prod/other', '1.0')
+        with self.db.transaction():
+            self.assertIsNone(definitions.remove_missing_application(machine, 'DevLog', '/wrong'))
+            self.assertEqual(definitions.remove_missing_application(machine, 'DevLog', path), [])
+            self.assertEqual(len(definitions.prune_unused(set())), 2)
+        self.assertEqual([row['name'] for row in self.software.list_deployments()], ['Other'])
+
     def test_pruning_old_application_release_preserves_shared_active_release(self):
         definitions = SoftwareSystemDb(self.db)
         with self.db.transaction():

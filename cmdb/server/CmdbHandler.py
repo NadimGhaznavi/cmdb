@@ -396,6 +396,7 @@ class CmdbHandler(BaseHTTPRequestHandler):
             self.respond(404, b'{"error":"User database not found."}', 'application/json')
             return
         except (RuntimeError, pymysql.MySQLError):
+            logging.exception('Could not start backup for modelElement %s', values['modelElement'])
             self.respond(503, b'{"error":"Could not start the backup."}', 'application/json')
             return
         self.respond(202, json.dumps({'backupId': identity}).encode(), 'application/json')

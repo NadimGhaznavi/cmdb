@@ -142,14 +142,24 @@ Re-Scan Applications checks all inventoried hosts without running network or OS
 discovery. Both use the coordinator’s single worker and FIFO request queue;
 workloads run sequentially. Add Application queues discovery for the new definition on all
 inventoried hosts.
-The Status Messages box reports each checked host’s short hostname (or IP) and
-application with its recorded version, or `not detected` / `read failed`, on one line.
+Status Messages reports each checked host’s short hostname (or IP), application,
+and recorded version or scan outcome.
 
-Missing directories, missing files, or invalid VERSION values make no changes
-to inventory. Host access failures preserve records and allow the remaining
-hosts to be checked. The worker reports `Scan complete` when scanning finishes,
-including when individual application reads fail. Existing deployments are
-retained. At the end of every workload, undeployed SoftwareSystems and their
+If the scanner successfully lists `/opt/prod` and confirms the registered
+application's directory is gone, it reports `installation absent, deployment removed`
+for an existing deployment. It removes only that host's installation, directory
+targets, listener declarations, and database client links, including declarations
+retained from older releases. Other hosts, MariaDB catalogs, database schedules,
+backup history, and files are unaffected. CMDB keeps directory targets with backup
+history or schedules outside the active application, disables their schedules,
+and removes their cron entries.
+
+An existing installation directory with missing or invalid constants, a dangling
+symlink, or an inaccessible host or parent directory leaves the deployment intact.
+The scanner reports `not detected` or `read failed` and continues to the next
+application. The worker can report `Scan complete` even when individual reads fail.
+
+At the end of every workload, undeployed SoftwareSystems and their
 unused Components are pruned and each removal is recorded in Status Messages.
 Newly added definitions survive earlier workloads until their own queued
 discovery attempt ends. An application that has never been deployed is then

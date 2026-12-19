@@ -138,14 +138,25 @@ class ApplicationSourceTests(TestCase):
         source._ssh.run.side_effect = lambda address, command, **kwargs: subprocess.run(
             ['/bin/sh', '-c', command], capture_output=True, text=True, check=True, timeout=5)
         with TemporaryDirectory() as root, patch.object(DCMDB, 'BASE_INSTALL_DIR', root):
+            directory = Path(root) / 'mycount'
+            self.assertEqual(source.collect('192.0.2.7', 'MyCount'),
+                             ('absent', str(directory), None, (), (), None))
+            directory.symlink_to(Path(root) / 'missing')
             self.assertEqual(source.collect('192.0.2.7', 'MyCount')[0], 'not detected')
+            directory.unlink()
             constants = Path(root) / 'mycount/mycount/constants/DMyCount.py'
             constants.parent.mkdir(parents=True)
             (constants.parent / 'MyCount.py').write_text('VERSION = "wrong file"')
             self.assertEqual(source.collect('192.0.2.7', 'MyCount')[0], 'not detected')
+            constants.write_text('VERSION = get_version()')
+            self.assertEqual(source.collect('192.0.2.7', 'MyCount')[0], 'not detected')
+            constants.write_bytes(b'\xff')
+            self.assertEqual(source.collect('192.0.2.7', 'MyCount')[0], 'read failed')
             constants.write_text('class App:\n    VERSION = "1.2.3"\n    CMDB_COMPONENTS = (("Screenshots", "pages/marketing"),)')
             self.assertEqual(source.collect('192.0.2.7', 'MyCount'),
                              ('observed', str(Path(root) / 'mycount'), SoftwareSystem(version='1.2.3'), (('Screenshots', 'pages/marketing'),), (), None))
+        with patch.object(DCMDB, 'BASE_INSTALL_DIR', root):
+            self.assertEqual(source.collect('192.0.2.7', 'MyCount')[0], 'read failed')
 
     def test_cmdb_convention_and_failed_read(self):
         source = ApplicationSource()

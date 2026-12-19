@@ -7,6 +7,25 @@ permalink: /CHANGELOG/
 
 ## [Unreleased]
 
+## [2.1.7] - 2026-12-19 @ 11:27
+
+### Summary
+
+Inventory and application scans now clear a host's stale deployment when they
+confirm the installation directory is gone. Other hosts and backups are preserved.
+
+### Fixed
+
+- Remove the uninstalled application's directory targets, listener declarations,
+  and database client links from active inventory. Disable its directory backup
+  schedules and remove their cron entries. Keep existing deployments on read
+  errors or invalid metadata.
+- Log backup submission failures with the target ID and underlying exception in
+  the service journal, without exposing database details in HTTP responses.
+- Document the 2.1.5 backup schema prerequisite: existing installations missing
+  `Backup.sourcePaths` reject new attempts and need a separate, history-preserving
+  schema repair; upgrading does not alter existing tables.
+
 ## [2.1.6] - 2026-12-06 @ 14:04
 
 ### Fixed

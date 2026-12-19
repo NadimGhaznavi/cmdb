@@ -138,13 +138,24 @@ class ApplicationSource:
             return 'unsupported name', None, None, (), (), None
         pathname = str(PurePosixPath(DCMDB.BASE_INSTALL_DIR) / name.lower())
         constants = str(PurePosixPath(pathname) / name.lower() / 'constants' / ('D' + name + '.py'))
-        command = (f'if [ -d {shlex.quote(pathname)} ] && [ -f {shlex.quote(constants)} ]; '
-                   f'then cat -- {shlex.quote(constants)}; fi')
+        # A failed file test alone cannot distinguish absence from denied access.
+        # Confirm absence by listing the parent, including dangling symlink entries.
+        base = shlex.quote(DCMDB.BASE_INSTALL_DIR)
+        command = (
+            f'if [ -d {shlex.quote(pathname)} ]; then '
+            f'  if [ -f {shlex.quote(constants)} ]; then cat -- {shlex.quote(constants)}; fi; '
+            f'else '
+            f'  [ -d {base} ] && [ -x {base} ] || exit 1; '
+            f'  entry=$(find -H {base} -maxdepth 1 -mindepth 1 -name {name.lower()} -print) || exit 1; '
+            '  if [ -z "$entry" ]; then echo CMDB_INSTALL_ABSENT >&2; fi; '
+            'fi')
         try:
             result = self._ssh.run(address, command, timeout=DCMDB.SSH_COMMAND_TIMEOUT_SECONDS,
                                    connect_timeout=DCMDB.SSH_CONNECT_TIMEOUT_SECONDS)
-        except (OSError, subprocess.SubprocessError):
+        except (OSError, subprocess.SubprocessError, UnicodeDecodeError):
             return 'read failed', pathname, None, (), (), None
+        if not result.stdout and result.stderr == 'CMDB_INSTALL_ABSENT\n':
+            return 'absent', pathname, None, (), (), None
         assignments = application_assignments(result.stdout)
         system = application_metadata(assignments)
         components = application_components(assignments) if system is not None else ()
